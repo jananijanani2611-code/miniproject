@@ -102,19 +102,37 @@ def register():
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
-        email = request.form["email"]
-        password = request.form["password"]
+        email = request.form.get("email", "").strip().lower()
+        password = request.form.get("password", "")
+
+        print("LOGIN EMAIL:", email)
+        print("PASSWORD RECEIVED:", bool(password))
 
         user = User.query.filter_by(email=email).first()
-        if user and check_password_hash(user.password, password):
-            # Prevent admin from logging in through tourist login
+
+        if not user:
+            print("LOGIN ERROR: USER NOT FOUND")
+            return "Invalid email or password. Please try again."
+
+        print("USER FOUND:", user.email)
+        print("USER ROLE:", user.role)
+        print("PASSWORD HASH EXISTS:", bool(user.password))
+
+        password_matches = check_password_hash(user.password, password)
+        print("PASSWORD MATCH:", password_matches)
+
+        if password_matches:
             if user.role == "admin":
                 return "Admin users must use /admin/login"
-            
+
+            session.clear()
             session["user"] = user.email
             session["role"] = user.role
+
+            print("LOGIN SUCCESS")
             return redirect(url_for("dashboard"))
 
+        print("LOGIN ERROR: WRONG PASSWORD")
         return "Invalid email or password. Please try again."
 
     return render_template("login.html")
@@ -229,21 +247,40 @@ def map_data():
 @app.route("/admin/login", methods=["GET", "POST"])
 def admin_login():
     if request.method == "POST":
-        email = request.form.get("email")
-        password = request.form.get("password")
+        email = request.form.get("email", "").strip().lower()
+        password = request.form.get("password", "")
 
-        admin = User.query.filter_by(email=email, role="admin").first()
+        print("ADMIN EMAIL ENTERED:", email)
+        print("ADMIN PASSWORD RECEIVED:", bool(password))
 
-        if admin and check_password_hash(admin.password, password):
+        admin = User.query.filter_by(
+            email=email,
+            role="admin"
+        ).first()
+
+        if not admin:
+            print("ADMIN ERROR: EMAIL NOT FOUND OR ROLE IS NOT ADMIN")
+            return "Invalid admin credentials. Access denied."
+
+        print("ADMIN FOUND:", admin.email)
+        print("ADMIN ROLE:", admin.role)
+        print("PASSWORD HASH EXISTS:", bool(admin.password))
+
+        password_matches = check_password_hash(admin.password, password)
+        print("ADMIN PASSWORD MATCH:", password_matches)
+
+        if password_matches:
             session.clear()
             session["user"] = admin.email
             session["role"] = "admin"
+
+            print("ADMIN LOGIN SUCCESS")
             return redirect(url_for("admin_sos"))
 
+        print("ADMIN ERROR: WRONG PASSWORD")
         return "Invalid admin credentials. Access denied."
 
     return render_template("admin_login.html")
-
 
 # ================ ADMIN SOS DASHBOARD ================
 @app.route("/admin/sos")
@@ -298,7 +335,7 @@ def create_admin():
     if not setup_key or request.args.get("key") != setup_key:
         abort(404)
 
-    admin_email = os.environ.get("ADMIN_EMAIL", "admin@tourist.com")
+    admin_email = os.environ.get("ADMIN_EMAIL", "admin@gmail.com")
     admin_password = os.environ.get("ADMIN_SETUP_PASSWORD")
     if not admin_password:
         return "Set ADMIN_SETUP_PASSWORD on the server before using this route.", 500
@@ -320,6 +357,36 @@ def create_admin():
 
     return f"✅ Admin created for {admin_email}."
 
+@app.route("/fix-admin-email")
+def fix_admin_email():
+    users = User.query.all()
+
+    if not users:
+        return "No users found in the database."
+
+    output = []
+
+    for user in users:
+        output.append(
+            f"ID={user.id}, email={user.email}, role={user.role}"
+        )
+
+    admin = User.query.filter_by(role="admin").first()
+
+    if admin:
+        old_email = admin.email
+        admin.email = "admin@gmail.com"
+        db.session.commit()
+
+        return (
+            f"Changed admin email from {old_email} to admin@gmail.com<br><br>"
+            + "<br>".join(output)
+        )
+
+    return (
+        "No user has role='admin'. Current users:<br>"
+        + "<br>".join(output)
+    )
 
 if __name__ == "__main__":
     app.run(debug=True, host="0.0.0.0", port=5000)
